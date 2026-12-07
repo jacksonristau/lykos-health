@@ -1,0 +1,15 @@
+@page "{code:int}"
+@{
+    var code = (int)(RouteData.Values["code"] is string s && int.TryParse(s, out var c) ? c : 500);
+    var (title, message) = code switch
+    {
+        404 => ("Page not found", "If you typed the web address, check it is correct."),
+        429 => ("Too many requests", "You've made too many requests in a short time. Wait a minute and try again."),
+        403 => ("Access denied", "You don't have permission to view this page."),
+        _ => ("Something went wrong", "Please try again in a few minutes."),
+    };
+    ViewData["Title"] = title;
+}
+<h1>@title</h1>
+<p>@message</p>
+<p><a href="/">Go to the home page</a></p>

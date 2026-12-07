@@ -1,0 +1,102 @@
+@page
+@model LykosHealth.Web.Pages.Admin.StaffModel
+@{
+    ViewData["Title"] = (Model.Errors.Count > 0 || Model.ErrorMessage is not null ? "Error: " : "") + "Staff accounts";
+}
+<h1>Staff accounts</h1>
+
+@if (Model.ErrorMessage is not null)
+{
+    <div class="error-summary" role="alert" tabindex="-1" data-autofocus>
+        <h2>There is a problem</h2>
+        <p>@Model.ErrorMessage</p>
+    </div>
+}
+<partial name="_ErrorSummary" model="Model.Errors" />
+
+@if (Model.IssuedPassword is { } issued)
+{
+    <div class="panel panel--success" role="status" tabindex="-1" data-autofocus>
+        <h2>@Model.Message</h2>
+        <p>Give this temporary password to <strong>@issued.Email</strong> through a secure channel. It will not be shown again, and they must change it when they first sign in.</p>
+        <p class="tracking-id"><code>@issued.Password</code></p>
+    </div>
+}
+else if (Model.Message is not null)
+{
+    <div class="panel panel--success panel--compact" role="status" tabindex="-1" data-autofocus>
+        <p>@Model.Message</p>
+    </div>
+}
+
+<section aria-labelledby="create-heading">
+    <h2 id="create-heading">Add a staff member</h2>
+    <form method="post" asp-page-handler="Create" novalidate class="narrow-form">
+        <div class="field">
+            <label for="Input_Email">Email address</label>
+            <input asp-for="Input.Email" type="email" autocomplete="off" spellcheck="false" required aria-required="true"
+                   aria-invalid="@(Model.Errors.Count > 0 ? "true" : null)" />
+        </div>
+        <div class="field checkbox">
+            <input asp-for="Input.MakeAdmin" type="checkbox" />
+            <label for="Input_MakeAdmin">Also give admin access (can manage staff accounts)</label>
+        </div>
+        <button type="submit" class="button">Create account</button>
+    </form>
+</section>
+
+<section aria-labelledby="accounts-heading">
+    <h2 id="accounts-heading">All accounts</h2>
+    <div class="table-wrap" role="region" aria-label="Staff accounts table (scrolls horizontally)" tabindex="0">
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th scope="col">Email</th>
+                    <th scope="col">Role</th>
+                    <th scope="col">State</th>
+                    <th scope="col">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var a in Model.Accounts)
+                {
+                    <tr>
+                        <th scope="row">@a.Email@if (a.IsSelf) {<span class="tag">You</span>}</th>
+                        <td>@(a.IsAdmin ? "Admin" : "Staff")</td>
+                        <td>
+                            @if (a.IsDisabled) {<text>Disabled</text>}
+                            else if (a.IsLockedOut) {<text>Locked (too many attempts)</text>}
+                            else if (a.MustChangePassword) {<text>Active – temporary password</text>}
+                            else {<text>Active</text>}
+                        </td>
+                        <td>
+                            @if (a.IsSelf)
+                            {
+                                <a href="/Account/ChangePassword">Change your password</a>
+                            }
+                            else
+                            {
+                                <div class="action-row">
+                                    <form method="post" asp-page-handler="Admin">
+                                        <input type="hidden" name="userId" value="@a.Id" />
+                                        <input type="hidden" name="grant" value="@(a.IsAdmin ? "false" : "true")" />
+                                        <button type="submit" class="button button--small button--secondary">@(a.IsAdmin ? "Remove admin" : "Make admin")<span class="visually-hidden"> for @a.Email</span></button>
+                                    </form>
+                                    <form method="post" asp-page-handler="Disable">
+                                        <input type="hidden" name="userId" value="@a.Id" />
+                                        <input type="hidden" name="disable" value="@(a.IsDisabled ? "false" : "true")" />
+                                        <button type="submit" class="button button--small button--secondary">@(a.IsDisabled ? "Enable" : "Disable")<span class="visually-hidden"> @a.Email</span></button>
+                                    </form>
+                                    <form method="post" asp-page-handler="Reset">
+                                        <input type="hidden" name="userId" value="@a.Id" />
+                                        <button type="submit" class="button button--small button--secondary">Reset password<span class="visually-hidden"> for @a.Email</span></button>
+                                    </form>
+                                </div>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>

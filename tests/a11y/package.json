@@ -1,0 +1,13 @@
+{
+  "name": "lykos-a11y-audit",
+  "private": true,
+  "type": "module",
+  "description": "axe-core (WCAG 2.1 A/AA) + keyboard + reflow audit of every page state. See README.",
+  "scripts": {
+    "audit": "node audit.mjs"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.10.1",
+    "playwright": "1.49.1"
+  }
+}

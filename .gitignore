@@ -1,0 +1,18 @@
+bin/
+obj/
+artifacts/
+*.user
+.vs/
+.idea/
+.DS_Store
+TestResults/
+node_modules/
+
+# secrets / local config
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+*.p12
+appsettings.*.local.json

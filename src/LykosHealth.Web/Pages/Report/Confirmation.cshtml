@@ -1,0 +1,15 @@
+@page
+@model LykosHealth.Web.Pages.Report.ConfirmationModel
+@{
+    ViewData["Title"] = "Report submitted";
+}
+<div class="panel panel--success" role="status">
+    <h1>Report submitted</h1>
+    <p>Your tracking ID is</p>
+    <p class="tracking-id"><strong>@Model.TrackingId</strong></p>
+</div>
+
+<h2>What happens next</h2>
+<p>Staff will review your report. Save your tracking ID. You will need it to check the status — we cannot look it up for you.</p>
+<p><a href="/Status?id=@Model.TrackingId">Check the status of this report</a></p>
+<p><a href="/Report/Submit">Submit another report</a></p>

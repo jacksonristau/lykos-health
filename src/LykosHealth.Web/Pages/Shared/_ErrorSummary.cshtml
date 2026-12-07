@@ -1,0 +1,13 @@
+@model IEnumerable<(string FieldId, string Message)>
+@if (Model.Any())
+{
+    <div class="error-summary" role="alert" aria-labelledby="error-summary-title" tabindex="-1" data-autofocus>
+        <h2 id="error-summary-title">There is a problem</h2>
+        <ul>
+            @foreach (var (fieldId, message) in Model)
+            {
+                <li><a href="#@fieldId">@message</a></li>
+            }
+        </ul>
+    </div>
+}

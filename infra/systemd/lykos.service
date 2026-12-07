@@ -1,0 +1,34 @@
+[Unit]
+Description=Lykos Health web app (ASP.NET Core / Kestrel)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=lykos
+Group=lykos
+WorkingDirectory=/opt/lykos/current/app
+ExecStart=/opt/lykos/current/app/LykosHealth.Web
+Restart=always
+RestartSec=5
+Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=ASPNETCORE_URLS=http://127.0.0.1:5000
+Environment=AWS_REGION=us-east-2
+Environment=DataProtection__KeyPath=/var/lib/lykos/keys
+Environment=DOTNET_NOLOGO=1
+EnvironmentFile=-/etc/lykos.env
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/lykos
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

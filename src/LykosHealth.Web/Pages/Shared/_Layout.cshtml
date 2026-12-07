@@ -1,0 +1,55 @@
+@functions {
+    bool IsCurrent(string path) => Context.Request.Path.StartsWithSegments(path);
+}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] – Community Health Reports</title>
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+    <a class="skip-link" href="#main">Skip to main content</a>
+    <header class="site-header">
+        <div class="container">
+            <a class="brand" href="/">Community Health Reports</a>
+            <nav aria-label="Main">
+                <ul>
+                    @if (User.IsInRole(Roles.Staff) || User.IsInRole(Roles.Admin))
+                    {
+                        <li><a href="/Staff" aria-current="@(IsCurrent("/Staff") ? "page" : null)">Reports</a></li>
+                        @if (User.IsInRole(Roles.Admin))
+                        {
+                            <li><a href="/Admin/Staff" aria-current="@(IsCurrent("/Admin/Staff") ? "page" : null)">Staff accounts</a></li>
+                        }
+                        <li><a href="/Account/ChangePassword" aria-current="@(IsCurrent("/Account/ChangePassword") ? "page" : null)">Change password</a></li>
+                        <li>
+                            <form method="post" action="/Account/Logout" class="inline-form">
+                                @Html.AntiForgeryToken()
+                                <button type="submit" class="link-button">Sign out<span class="visually-hidden"> (@User.Identity?.Name)</span></button>
+                            </form>
+                        </li>
+                    }
+                    else
+                    {
+                        <li><a href="/Report/Submit" aria-current="@(IsCurrent("/Report/Submit") ? "page" : null)">Report a concern</a></li>
+                        <li><a href="/Status" aria-current="@(IsCurrent("/Status") ? "page" : null)">Check status</a></li>
+                    }
+                </ul>
+            </nav>
+        </div>
+    </header>
+    <main id="main" class="container@(IsCurrent("/Staff") || IsCurrent("/Admin") ? " container--wide" : "")" tabindex="-1">
+        @RenderBody()
+    </main>
+    <footer class="site-footer">
+        <div class="container">
+            <p>Lykos Health demo portal. Do not submit emergencies here — call 911.</p>
+            <p><a href="/Account/Login">Staff sign in</a></p>
+        </div>
+    </footer>
+    <script src="~/js/site.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

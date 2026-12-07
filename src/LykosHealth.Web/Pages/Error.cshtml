@@ -1,0 +1,11 @@
+@page
+@model ErrorModel
+@{
+    ViewData["Title"] = "Error";
+}
+<h1>Something went wrong</h1>
+<p>Sorry, we couldn't complete your request. Please try again in a few minutes.</p>
+@if (Model.ShowRequestId)
+{
+    <p>Reference: <code>@Model.RequestId</code></p>
+}

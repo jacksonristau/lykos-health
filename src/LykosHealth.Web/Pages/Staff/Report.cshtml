@@ -1,0 +1,102 @@
+@page "{id:int}"
+@model LykosHealth.Web.Pages.Staff.ReportModel
+@{
+    var r = Model.Item;
+    ViewData["Title"] = (Model.ErrorMessage is null ? "" : "Error: ") + $"Report {r.TrackingId}";
+}
+<p><a href="/Staff">← Back to all reports</a></p>
+<h1>Report <span class="mono">@r.TrackingId</span></h1>
+
+@if (Model.ErrorMessage is not null)
+{
+    <div class="error-summary" role="alert" tabindex="-1" data-autofocus>
+        <h2>There is a problem</h2>
+        <p>@Model.ErrorMessage</p>
+    </div>
+}
+else if (Model.Message is not null)
+{
+    <div class="panel panel--success panel--compact" role="status" tabindex="-1" data-autofocus>
+        <p>@Model.Message</p>
+    </div>
+}
+
+<div class="detail-grid">
+    <section aria-labelledby="details-heading">
+        <h2 id="details-heading">Details</h2>
+        <dl class="summary">
+            <div><dt>Status</dt><dd><partial name="_StatusBadge" model="r.Status" /></dd></div>
+            <div><dt>Category</dt><dd>@r.Category.DisplayName()</dd></div>
+            <div><dt>Location</dt><dd>@r.LocationText</dd></div>
+            <div><dt>Observed</dt><dd><time datetime="@r.ObservedDate.ToString("yyyy-MM-dd")">@r.ObservedDate.ToString("MMMM d, yyyy")</time></dd></div>
+            <div><dt>Submitted</dt><dd><time datetime="@r.CreatedAt.ToString("o")">@r.CreatedAt.UtcDateTime.ToString("MMMM d, yyyy, HH:mm") UTC</time></dd></div>
+            <div><dt>Last updated</dt><dd><time datetime="@r.UpdatedAt.ToString("o")">@r.UpdatedAt.UtcDateTime.ToString("MMMM d, yyyy, HH:mm") UTC</time></dd></div>
+            <div><dt>Contact</dt><dd>@if (r.ContactEmail is null) {<text>Anonymous</text>} else {<a href="mailto:@r.ContactEmail">@r.ContactEmail</a>}</dd></div>
+        </dl>
+
+        <h3>Description</h3>
+        <p class="prewrap">@r.Description</p>
+    </section>
+
+    <section aria-labelledby="photo-heading">
+        <h2 id="photo-heading">Photo</h2>
+        @if (r.PhotoKey is null)
+        {
+            <p>No photo was submitted.</p>
+        }
+        else if (Model.PhotoUrl is null)
+        {
+            <p>The photo is still being processed, or it was rejected because it wasn't a valid JPEG or PNG.</p>
+        }
+        else
+        {
+            <figure class="photo">
+                <a href="@Model.PhotoUrl" target="_blank" rel="noopener noreferrer">
+                    <img src="@Model.PhotoUrl" alt="Photo submitted with report @r.TrackingId (opens full size in a new tab)" loading="lazy" />
+                </a>
+                <figcaption>Location metadata has been removed. The link expires after 5 minutes.</figcaption>
+            </figure>
+        }
+    </section>
+</div>
+
+<section aria-labelledby="status-heading">
+    <h2 id="status-heading">Update status</h2>
+    <p>Current status: <partial name="_StatusBadge" model="r.Status" /></p>
+    <form method="post" asp-page-handler="Status" class="button-row">
+        <input type="hidden" name="version" value="@r.Version" />
+        @foreach (var next in StatusTransitions.NextFrom(r.Status))
+        {
+            <button type="submit" name="to" value="@next" class="button">@StatusTransitions.ActionLabel(r.Status, next)</button>
+        }
+    </form>
+</section>
+
+<section aria-labelledby="notes-heading">
+    <h2 id="notes-heading" tabindex="-1">Internal notes</h2>
+    <p class="hint">Notes are visible to staff only, never to the resident.</p>
+    @if (Model.Notes.Count == 0)
+    {
+        <p>No notes yet.</p>
+    }
+    else
+    {
+        <ol class="notes">
+            @foreach (var n in Model.Notes)
+            {
+                <li>
+                    <p class="notes__meta"><strong>@n.Author</strong> · <time datetime="@n.CreatedAt.ToString("o")">@n.CreatedAt.UtcDateTime.ToString("MMM d, yyyy, HH:mm") UTC</time></p>
+                    <p class="prewrap">@n.Body</p>
+                </li>
+            }
+        </ol>
+    }
+
+    <form method="post" asp-page-handler="Note" novalidate>
+        <div class="field">
+            <label for="NoteBody">Add a note</label>
+            <textarea id="NoteBody" name="NoteBody" rows="4" maxlength="4000" required aria-required="true"></textarea>
+        </div>
+        <button type="submit" class="button">Add note</button>
+    </form>
+</section>

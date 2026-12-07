@@ -1,0 +1,20 @@
+@page
+@model IndexModel
+@{
+    ViewData["Title"] = "Home";
+}
+<h1>Report a public health concern</h1>
+<p class="lead">Tell us about food safety problems, unsafe housing, or sanitation issues in your community. You don't need an account.</p>
+
+<div class="cards">
+    <section class="card" aria-labelledby="submit-heading">
+        <h2 id="submit-heading">Submit a report</h2>
+        <p>Describe what you saw and where. You can attach a photo. You'll get a tracking ID to check on it later.</p>
+        <p><a class="button" href="/Report/Submit">Report a concern</a></p>
+    </section>
+    <section class="card" aria-labelledby="status-heading">
+        <h2 id="status-heading">Check a report</h2>
+        <p>Already submitted? Look up its status with your tracking ID.</p>
+        <p><a class="button button--secondary" href="/Status">Check status</a></p>
+    </section>
+</div>

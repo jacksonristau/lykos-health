@@ -1,0 +1,34 @@
+@page
+@model StatusModel
+@{
+    ViewData["Title"] = Model.Error is null ? "Check report status" : "Error: Check report status";
+}
+<h1>Check report status</h1>
+
+<form method="get" class="lookup" role="search" aria-label="Report status lookup">
+    <div class="field @(Model.Error is null ? "" : "field--error")">
+        <label for="id">Tracking ID</label>
+        <p id="id-hint" class="hint">For example, LH-7K3M9QX2</p>
+        @if (Model.Error is not null)
+        {
+            <p id="id-error" class="error-message" role="alert" data-autofocus-target="id"><span class="visually-hidden">Error:</span> @Model.Error</p>
+        }
+        <input type="text" id="id" name="id" value="@Model.Query" autocomplete="off" spellcheck="false" autocapitalize="characters"
+               class="input--narrow" aria-invalid="@(Model.Error is null ? null : "true")"
+               aria-describedby="id-hint@(Model.Error is null ? "" : " id-error")" />
+    </div>
+    <button type="submit" class="button">Look up</button>
+</form>
+
+@if (Model.Result is { } r)
+{
+    <section class="panel" aria-labelledby="result-heading" tabindex="-1" data-autofocus>
+        <h2 id="result-heading">Report @r.TrackingId</h2>
+        <dl class="summary">
+            <div><dt>Status</dt><dd><partial name="_StatusBadge" model="r.Status" /></dd></div>
+            <div><dt>Category</dt><dd>@r.Category.DisplayName()</dd></div>
+            <div><dt>Submitted</dt><dd><time datetime="@r.SubmittedAt.ToString("o")">@r.SubmittedAt.UtcDateTime.ToString("MMMM d, yyyy")</time></dd></div>
+            <div><dt>Last updated</dt><dd><time datetime="@r.UpdatedAt.ToString("o")">@r.UpdatedAt.UtcDateTime.ToString("MMMM d, yyyy")</time></dd></div>
+        </dl>
+    </section>
+}

@@ -1,0 +1,120 @@
+@page
+@model LykosHealth.Web.Pages.Report.SubmitModel
+@{
+    ViewData["Title"] = Model.Errors.Count > 0 ? "Error: Report a concern" : "Report a concern";
+    var categories = Enum.GetValues<ReportCategory>();
+    string? Err(string f) => Model.ErrorFor(f);
+    string? Invalid(string f) => Err(f) is null ? null : "true";
+    string? Described(string f, string? hint = null)
+    {
+        var ids = string.Join(' ', new[] { hint, Err(f) is null ? null : $"{f}-error" }.Where(x => x is not null));
+        return ids.Length == 0 ? null : ids;
+    }
+}
+
+<h1>Report a concern</h1>
+
+@if (Model.Errors.Count > 0)
+{
+    <div class="error-summary" role="alert" aria-labelledby="error-summary-title" tabindex="-1" data-autofocus>
+        <h2 id="error-summary-title">There is a problem with your report</h2>
+        <ul>
+            @foreach (var (fieldId, message) in Model.Errors)
+            {
+                <li><a href="#@fieldId">@message</a></li>
+            }
+        </ul>
+    </div>
+}
+
+<p>Fields marked <span aria-hidden="true">*</span><span class="visually-hidden">with an asterisk</span> are required.</p>
+
+<form method="post" novalidate id="report-form">
+    <fieldset class="field @(Err("Category") is null ? "" : "field--error")" aria-describedby="@Described("Category")">
+        <legend>What kind of concern is it? <span aria-hidden="true">*</span></legend>
+        @if (Err("Category") is { } catErr)
+        {
+            <p id="Category-error" class="error-message"><span class="visually-hidden">Error:</span> @catErr</p>
+        }
+        <div class="radios">
+            @for (var i = 0; i < categories.Length; i++)
+            {
+                var c = categories[i];
+                <div class="radio">
+                    <input type="radio" id="category-@i" name="Input.Category" value="@c" checked="@(Model.Input.Category == c)" />
+                    <label for="category-@i">@c.DisplayName()</label>
+                </div>
+            }
+        </div>
+    </fieldset>
+
+    <div class="field @(Err("Description") is null ? "" : "field--error")">
+        <label for="Input_Description">Describe what you observed <span aria-hidden="true">*</span></label>
+        <p id="description-hint" class="hint">Include what you saw, smelled, or experienced. At least 10 characters.</p>
+        @if (Err("Description") is { } e1)
+        {
+            <p id="Description-error" class="error-message"><span class="visually-hidden">Error:</span> @e1</p>
+        }
+        <textarea asp-for="Input.Description" rows="6" maxlength="4000" required aria-required="true"
+                  aria-invalid="@Invalid("Description")" aria-describedby="@Described("Description", "description-hint")"></textarea>
+    </div>
+
+    <fieldset class="field-group">
+        <legend>When and where</legend>
+
+        <div class="field @(Err("LocationText") is null ? "" : "field--error")">
+            <label for="Input_LocationText">Address or location <span aria-hidden="true">*</span></label>
+            <p id="location-hint" class="hint">Street address, business name, or nearest intersection.</p>
+            @if (Err("LocationText") is { } e2)
+            {
+                <p id="LocationText-error" class="error-message"><span class="visually-hidden">Error:</span> @e2</p>
+            }
+            <input asp-for="Input.LocationText" type="text" autocomplete="street-address" maxlength="300" required aria-required="true"
+                   aria-invalid="@Invalid("LocationText")" aria-describedby="@Described("LocationText", "location-hint")" />
+        </div>
+
+        <div class="field @(Err("ObservedDate") is null ? "" : "field--error")">
+            <label for="Input_ObservedDate">Date observed <span aria-hidden="true">*</span></label>
+            @if (Err("ObservedDate") is { } e3)
+            {
+                <p id="ObservedDate-error" class="error-message"><span class="visually-hidden">Error:</span> @e3</p>
+            }
+            <input asp-for="Input.ObservedDate" type="date" required aria-required="true" class="input--narrow"
+                   max="@DateTime.UtcNow.ToString("yyyy-MM-dd")"
+                   aria-invalid="@Invalid("ObservedDate")" aria-describedby="@Described("ObservedDate")" />
+        </div>
+    </fieldset>
+
+    <div class="field @(Err("ContactEmail") is null ? "" : "field--error")">
+        <label for="Input_ContactEmail">Contact email (optional)</label>
+        <p id="email-hint" class="hint">Only used if staff need more details. Leave blank to stay anonymous.</p>
+        @if (Err("ContactEmail") is { } e4)
+        {
+            <p id="ContactEmail-error" class="error-message"><span class="visually-hidden">Error:</span> @e4</p>
+        }
+        <input asp-for="Input.ContactEmail" type="email" autocomplete="email" spellcheck="false"
+               aria-invalid="@Invalid("ContactEmail")" aria-describedby="@Described("ContactEmail", "email-hint")" />
+    </div>
+
+    @if (Model.PhotoUploadsEnabled)
+    {
+        <div class="field @(Err("PhotoKey") is null ? "" : "field--error")" data-photo-upload hidden>
+            <label for="photo">Photo (optional)</label>
+            <p id="photo-hint" class="hint">JPEG or PNG, up to 5 MB. Location data is removed from photos.</p>
+            @if (Err("PhotoKey") is { } e5)
+            {
+                <p id="PhotoKey-error" class="error-message"><span class="visually-hidden">Error:</span> @e5</p>
+            }
+            <input type="file" id="photo" accept="image/jpeg,image/png"
+                   aria-invalid="@Invalid("PhotoKey")" aria-describedby="@Described("PhotoKey", "photo-hint") photo-status" />
+            <p id="photo-status" class="upload-status" role="status" aria-live="polite"></p>
+            <input type="hidden" asp-for="Input.PhotoKey" />
+        </div>
+    }
+
+    <button type="submit" class="button">Submit report</button>
+</form>
+
+@section Scripts {
+    <script src="~/js/upload.js" asp-append-version="true"></script>
+}

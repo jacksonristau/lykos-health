@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="src/LykosHealth.UploadValidator/LykosHealth.UploadValidator.csproj" />
+  <Project Path="src/LykosHealth.Web/LykosHealth.Web.csproj" />
+  <Project Path="tests/LykosHealth.Tests/LykosHealth.Tests.csproj" />
+</Solution>

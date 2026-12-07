@@ -1,0 +1,24 @@
+@page
+@model LykosHealth.Web.Pages.Account.LoginModel
+@{
+    ViewData["Title"] = Model.Errors.Count > 0 ? "Error: Staff sign in" : "Staff sign in";
+}
+<h1>Staff sign in</h1>
+
+<partial name="_ErrorSummary" model="Model.Errors" />
+
+<form method="post" novalidate class="narrow-form">
+    <input type="hidden" asp-for="ReturnUrl" />
+    <div class="field">
+        <label for="Input_Email">Email address</label>
+        <input asp-for="Input.Email" type="email" autocomplete="username" spellcheck="false" required aria-required="true"
+               aria-invalid="@(Model.Errors.Count > 0 ? "true" : null)" />
+    </div>
+    <div class="field">
+        <label for="Input_Password">Password</label>
+        <input asp-for="Input.Password" type="password" autocomplete="current-password" required aria-required="true"
+               aria-invalid="@(Model.Errors.Count > 0 ? "true" : null)" />
+    </div>
+    <button type="submit" class="button">Sign in</button>
+</form>
+<p>Residents don't need an account. <a href="/Report/Submit">Report a concern</a> or <a href="/Status">check a report</a>.</p>

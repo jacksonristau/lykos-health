@@ -1,0 +1,2 @@
+@model ReportStatus
+<span class="status status--@Model.ToString().ToLowerInvariant()"><span class="status__icon" aria-hidden="true">@(Model switch { ReportStatus.New => "●", ReportStatus.InReview => "◐", _ => "✓" })</span> @Model.DisplayName()</span>

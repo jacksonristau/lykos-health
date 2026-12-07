@@ -1,0 +1,378 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Lykos Health - Community Health Report Portal (Phase 1)
+
+Parameters:
+  DomainName:
+    Type: String
+    Description: Public hostname for the site (e.g. lykos-health.duckdns.org). Used for S3 CORS.
+  DeployBucketName:
+    Type: String
+  LambdaCodeKey:
+    Type: String
+    Description: S3 key of the UploadValidator Lambda zip in the deploy bucket.
+  InstanceType:
+    Type: String
+    Default: t4g.micro
+  AmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64
+  DbEngineVersion:
+    Type: String
+    Default: "17"
+  DbMasterUsername:
+    Type: String
+    Default: lykos_admin
+  DbMasterPasswordParam:
+    Type: String
+    Default: /lykos/admin/db-master-password
+    Description: SSM SecureString parameter holding the RDS master password.
+  LambdaRuntime:
+    Type: String
+    Default: dotnet10
+
+Resources:
+  # ---------------- Network: 1 public subnet (EC2), 2 private subnets (RDS), no NAT ----------------
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{ Key: Name, Value: lykos-vpc }]
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: { VpcId: !Ref Vpc, InternetGatewayId: !Ref InternetGateway }
+
+  PublicSubnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.0.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      Tags: [{ Key: Name, Value: lykos-public-a }]
+  PrivateSubnetA:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.10.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      Tags: [{ Key: Name, Value: lykos-private-a }]
+  PrivateSubnetB:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.11.0/24
+      AvailabilityZone: !Select [1, !GetAZs ""]
+      Tags: [{ Key: Name, Value: lykos-private-b }]
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties: { VpcId: !Ref Vpc, Tags: [{ Key: Name, Value: lykos-public-rt }] }
+  PublicDefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+  PublicSubnetRta:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PublicSubnet, RouteTableId: !Ref PublicRouteTable }
+
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties: { VpcId: !Ref Vpc, Tags: [{ Key: Name, Value: lykos-private-rt }] }
+  PrivateSubnetARta:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PrivateSubnetA, RouteTableId: !Ref PrivateRouteTable }
+  PrivateSubnetBRta:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref PrivateSubnetB, RouteTableId: !Ref PrivateRouteTable }
+
+  # ---------------- Security groups ----------------
+  WebSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Lykos web server - HTTP/HTTPS only (admin via SSM Session Manager, no SSH)
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: HTTP (redirects to HTTPS + ACME) }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: HTTPS }
+      Tags: [{ Key: Name, Value: lykos-web-sg }]
+
+  DbSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Lykos RDS - PostgreSQL from the web server only
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 5432
+          ToPort: 5432
+          SourceSecurityGroupId: !Ref WebSecurityGroup
+          Description: PostgreSQL from web server SG
+      Tags: [{ Key: Name, Value: lykos-db-sg }]
+
+  # ---------------- S3: private bucket for report photos ----------------
+  ReportsBucket:
+    Type: AWS::S3::Bucket
+    DependsOn: ValidatorInvokePermission
+    DeletionPolicy: Retain
+    Properties:
+      BucketName: !Sub lykos-reports-${AWS::AccountId}-${AWS::Region}
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules: [{ ObjectOwnership: BucketOwnerEnforced }]
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      CorsConfiguration:
+        CorsRules:
+          - AllowedOrigins: [!Sub "https://${DomainName}"]
+            AllowedMethods: [PUT]
+            AllowedHeaders: [Content-Type]
+            MaxAge: 3000
+      LifecycleConfiguration:
+        Rules:
+          - Id: abort-incomplete-mpu
+            Status: Enabled
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 }
+          - Id: expire-unprocessed-uploads
+            Status: Enabled
+            Prefix: uploads/
+            ExpirationInDays: 1   # safety net: the Lambda deletes originals immediately
+      NotificationConfiguration:
+        LambdaConfigurations:
+          - Event: s3:ObjectCreated:*
+            Function: !GetAtt UploadValidatorFunction.Arn
+            Filter:
+              S3Key:
+                Rules: [{ Name: prefix, Value: uploads/ }]
+
+  ReportsBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ReportsBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: "*"
+            Action: "s3:*"
+            Resource: [!GetAtt ReportsBucket.Arn, !Sub "${ReportsBucket.Arn}/*"]
+            Condition: { Bool: { "aws:SecureTransport": "false" } }
+
+  # ---------------- Lambda: upload validator (not in VPC) ----------------
+  UploadValidatorRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: lykos-upload-validator-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { "aws:SourceAccount": !Ref AWS::AccountId }
+      Policies:
+        - PolicyName: logs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/lambda/lykos-upload-validator:*
+        - PolicyName: reports-bucket
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadAndTagUploads
+                Effect: Allow
+                Action: [s3:GetObject, s3:GetObjectTagging, s3:PutObjectTagging, s3:DeleteObject]
+                Resource: !Sub arn:aws:s3:::lykos-reports-${AWS::AccountId}-${AWS::Region}/uploads/*
+              - Sid: WriteSanitized
+                Effect: Allow
+                Action: [s3:PutObject]
+                Resource: !Sub arn:aws:s3:::lykos-reports-${AWS::AccountId}-${AWS::Region}/sanitized/*
+
+  UploadValidatorLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/lykos-upload-validator
+      RetentionInDays: 14
+
+  UploadValidatorFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: UploadValidatorLogGroup
+    Properties:
+      FunctionName: lykos-upload-validator
+      Description: Validates report photos (magic bytes, size, decode), strips EXIF/GPS to sanitized/, deletes originals
+      Runtime: !Ref LambdaRuntime
+      Architectures: [arm64]
+      Handler: LykosHealth.UploadValidator::LykosHealth.UploadValidator.Function::FunctionHandler
+      MemorySize: 512    # account limit; ImageSanitizer.MaxPixels is sized to fit
+      Timeout: 60
+      Role: !GetAtt UploadValidatorRole.Arn
+      Code:
+        S3Bucket: !Ref DeployBucketName
+        S3Key: !Ref LambdaCodeKey
+      LoggingConfig:
+        LogFormat: JSON
+        LogGroup: !Ref UploadValidatorLogGroup
+
+  ValidatorInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt UploadValidatorFunction.Arn
+      Action: lambda:InvokeFunction
+      Principal: s3.amazonaws.com
+      SourceAccount: !Ref AWS::AccountId
+      SourceArn: !Sub arn:aws:s3:::lykos-reports-${AWS::AccountId}-${AWS::Region}
+
+  # ---------------- RDS PostgreSQL (private) ----------------
+  DbSubnetGroup:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties:
+      DBSubnetGroupDescription: Lykos private subnets
+      SubnetIds: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      DBInstanceIdentifier: lykos-db
+      Engine: postgres
+      EngineVersion: !Ref DbEngineVersion
+      DBInstanceClass: db.t4g.micro
+      AllocatedStorage: "20"
+      StorageType: gp3
+      StorageEncrypted: true
+      DBName: lykos
+      MasterUsername: !Ref DbMasterUsername
+      MasterUserPassword: !Sub "{{resolve:ssm-secure:${DbMasterPasswordParam}}}"
+      DBSubnetGroupName: !Ref DbSubnetGroup
+      VPCSecurityGroups: [!Ref DbSecurityGroup]
+      PubliclyAccessible: false
+      MultiAZ: false
+      BackupRetentionPeriod: 1
+      AutoMinorVersionUpgrade: true
+      DeletionProtection: false
+      CopyTagsToSnapshot: true
+
+  # ---------------- EC2 web server ----------------
+  WebRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: lykos-web-role
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Policies:
+        - PolicyName: lykos-web
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: PresignUploadsOnly
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !Sub "${ReportsBucket.Arn}/uploads/*"
+              - Sid: ReadSanitizedOnly
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${ReportsBucket.Arn}/sanitized/*"
+              - Sid: ReadAppConfig
+                Effect: Allow
+                Action: [ssm:GetParametersByPath, ssm:GetParameter, ssm:GetParameters]
+                Resource:
+                  - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/lykos/prod
+                  - !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/lykos/prod/*
+              - Sid: ReadMigrationCredentials
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/lykos/migrate/*
+              - Sid: ReadReleases
+                Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub arn:aws:s3:::${DeployBucketName}/releases/*
+
+  WebInstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref WebRole]
+
+  WebInstance:
+    Type: AWS::EC2::Instance
+    DependsOn: PublicDefaultRoute
+    Properties:
+      ImageId: !Ref AmiId
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref WebInstanceProfile
+      SubnetId: !Ref PublicSubnet
+      SecurityGroupIds: [!Ref WebSecurityGroup]
+      MetadataOptions:
+        HttpTokens: required
+        HttpEndpoint: enabled
+        HttpPutResponseHopLimit: 1
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeSize: 20, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true }
+      Tags: [{ Key: Name, Value: lykos-web }]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euxo pipefail
+          # 1 GB swap: t4g.micro has 1 GB RAM
+          if [ ! -f /swapfile ]; then
+            dd if=/dev/zero of=/swapfile bs=1M count=1024 && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+            echo '/swapfile swap swap defaults 0 0' >> /etc/fstab
+          fi
+          dnf install -y nginx python3-pip libicu
+          dnf install -y postgresql17 || dnf install -y postgresql16 || true
+          python3 -m venv /opt/certbot
+          /opt/certbot/bin/pip install --upgrade pip
+          /opt/certbot/bin/pip install certbot certbot-nginx
+          ln -sf /opt/certbot/bin/certbot /usr/bin/certbot
+          dnf install -y cronie && systemctl enable --now crond
+          echo "0 3,15 * * * root /opt/certbot/bin/certbot renew -q --deploy-hook 'systemctl reload nginx'" > /etc/cron.d/certbot
+          id lykos || useradd --system --home-dir /opt/lykos --shell /sbin/nologin lykos
+          mkdir -p /opt/lykos/releases /var/lib/lykos/keys
+          chown -R lykos:lykos /var/lib/lykos
+          curl -fsSL https://truststore.pki.rds.amazonaws.com/${AWS::Region}/${AWS::Region}-bundle.pem -o /opt/lykos/rds-ca.pem
+          chmod 644 /opt/lykos/rds-ca.pem
+          echo "${DomainName}" > /opt/lykos/domain
+          systemctl enable --now nginx
+
+  WebEip:
+    Type: AWS::EC2::EIP
+    DependsOn: GatewayAttachment
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref WebInstance
+      Tags: [{ Key: Name, Value: lykos-web-eip }]
+
+Outputs:
+  PublicIp:
+    Value: !Ref WebEip
+  InstanceId:
+    Value: !Ref WebInstance
+  DbEndpoint:
+    Value: !GetAtt Database.Endpoint.Address
+  ReportsBucketName:
+    Value: !Ref ReportsBucket
+  UploadValidatorFunction:
+    Value: !Ref UploadValidatorFunction
